@@ -17,6 +17,8 @@ jobs:
           cd CleWifi/app/src/main/cpp
           git clone --depth 1 https://github.com/OpenIPC/devourer
           git clone --depth 1 -b v1.0.27 https://github.com/libusb/libusb
+          sed -i '/add_subdirectory(devourer/i add_compile_options(-fexperimental-library)\nadd_link_options(-fexperimental-library)' CMakeLists.txt
+          echo 'android { defaultConfig { externalNativeBuild { cmake { targets += "clewifi" } } } }' >> ../../../build.gradle.kts
       - run: gradle -p CleWifi assembleDebug
       - uses: actions/upload-artifact@v4
         with:
