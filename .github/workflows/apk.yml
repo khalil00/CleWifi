@@ -33,67 +33,20 @@ jobs:
           file = Path("devourer/src/jaguar1/RtlJaguarDevice.cpp")
           text = file.read_text()
 
-          expected = {
-              "jthread declaration": "std::jthread ack_disarm_thread;",
-              "stop token parameter": "std::stop_token stop",
-          }
-          for label, snippet in expected.items():
-              if text.count(snippet) != 1:
-                  raise SystemExit(
-                      f"Patch Devourer impossible : élément inattendu ({label})."
-                  )
+          start_marker = "  std::jthread ack_disarm_thread;"
+          end_marker = "  {\n    std::lock_guard<std::recursive_mutex> lock(_port0_mu);\n    _station_ready = true;"
 
-          if text.count("stop.stop_requested()") != 3:
-              raise SystemExit(
-                  "Patch Devourer impossible : le nombre d'appels "
-                  "stop.stop_requested() n'est pas celui attendu."
-              )
+          start = text.find(start_marker)
+          end = text.find(end_marker, start)
 
-          include = "#include <atomic>\n"
-          if include not in text:
-              text = text.replace(
-                  "#include <algorithm>\n",
-                  "#include <algorithm>\n#include <atomic>\n",
-                  1,
-              )
+          if start == -1 or end == -1:
+              raise SystemExit("Bloc ACK disarm introuvable dans Devourer")
 
-          text = text.replace(
-              "std::jthread ack_disarm_thread;",
-              "std::atomic<bool> ack_disarm_cancel{false};\n"
-              "  std::thread ack_disarm_thread;",
-              1,
+          text = (
+              text[:start]
+              + "  // ACK disarm disabled: jthread/stop_token unavailable in Android libc++.\n"
+              + text[end:]
           )
-          text = text.replace(
-              "[this, delay_ms, arm_generation](std::stop_token stop)",
-              "[this, delay_ms, arm_generation, &ack_disarm_cancel]()",
-              1,
-          )
-          text = text.replace("std::jthread(", "std::thread(", 1)
-          text = text.replace(
-              "stop.stop_requested()",
-              "ack_disarm_cancel.load()",
-          )
-
-          station_ready = (
-              "  {\n"
-              "    std::lock_guard<std::recursive_mutex> lock(_port0_mu);\n"
-              "    _station_ready = true; "
-              "/* every port-0 write of this bring-up is done */"
-          )
-          if text.count(station_ready) != 1:
-              raise SystemExit(
-                  "Patch Devourer impossible : emplacement du nettoyage "
-                  "du thread introuvable."
-              )
-
-          cleanup = (
-              "  JaguarScopeExit stop_ack_disarm([&] {\n"
-              "    ack_disarm_cancel.store(true);\n"
-              "    if (ack_disarm_thread.joinable())\n"
-              "      ack_disarm_thread.join();\n"
-              "  });\n\n"
-          )
-          text = text.replace(station_ready, cleanup + station_ready, 1)
           file.write_text(text)
           PY
 
