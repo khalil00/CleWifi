@@ -1,23 +1,62 @@
 name: APK
-on: [push, workflow_dispatch]
+
+on:
+  push:
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: |
+
+      - name: Prepare native dependencies
+        run: |
           unzip -q CleWifi-v0.4.zip
           cd CleWifi/app/src/main/cpp
           git clone --depth 1 https://github.com/OpenIPC/devourer
-          git clone --depth 1 -b v1.0.27 https://github.com/libusb/libusb
-      - run: gradle -p CleWifi assembleDebug
+          git clone --depth 1 --branch v1.0.27 https://github.com/libusb/libusb
+
+          # Android libc++ does not expose std::jthread or std::stop_token.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          file = Path("devourer/src/jaguar1/RtlJaguarDevice.cpp")
+          text = file.read_text()
+
+          text = text.replace(
+              "std::jthread ack_disarm_thread;",
+              "std::thread ack_disarm_thread;"
+          )
+          text = text.replace(
+              "[this, delay_ms, arm_generation](std::stop_token stop)",
+              "[this, delay_ms, arm_generation]()"
+          )
+          text = text.replace(
+              "ack_disarm_thread = std::jthread(",
+              "ack_disarm_thread = std::thread("
+          )
+          text = text.replace(
+              "          if (stop.stop_requested()) {\n",
+              ""
+          )
+
+          file.write_text(text)
+          PY
+
+      - name: Build debug APK
+        run: gradle -p CleWifi assembleDebug
+
       - uses: actions/upload-artifact@v4
         with:
           name: CleWifi-apk
